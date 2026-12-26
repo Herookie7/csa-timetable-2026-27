@@ -217,12 +217,6 @@
     font-weight: 600;
     border-bottom-color: var(--brand);
   }
-  .nav-actions {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex-shrink: 0;
-  }
   .btn {
     display: inline-flex;
     align-items: center;
@@ -1271,7 +1265,6 @@
     .brand-text h1 { font-size: 16.5px; }
     .masthead-right { width: 100%; justify-content: space-between; }
     .nav-inner { padding: 0 10px; flex-wrap: wrap; }
-    .nav-actions { padding: 6px 4px; width: 100%; justify-content: flex-end; border-top: 1px solid var(--border-light); }
     .container { padding: 12px 10px 20px; }
     .abbr-cols, .fac-dir-cols { grid-template-columns: 1fr; }
     .field input[type="search"] { min-width: 170px; width: 100%; }
@@ -1356,10 +1349,6 @@
       <button class="tab-btn" role="tab" data-tab="rooms" aria-selected="false">Room Occupancy</button>
       <button class="tab-btn" role="tab" data-tab="workload" aria-selected="false">Faculty Workload</button>
       <button class="tab-btn" role="tab" data-tab="summary" aria-selected="false">Program Summary</button>
-    </div>
-    <div class="nav-actions">
-      <button class="btn" id="btn-export" type="button" title="Download current view as CSV">Export CSV</button>
-      <button class="btn btn-primary" id="btn-print" type="button" title="Print current view">Print</button>
     </div>
   </div>
 </nav>
@@ -2423,85 +2412,6 @@
     scope.querySelectorAll("[data-jump-room]").forEach(el => el.addEventListener("click", () => goToRoom(el.getAttribute("data-jump-room"))));
   }
 
-  function csvEsc(v) {
-    const s = String(v == null ? "" : v);
-    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-  function downloadCSV(filename, rows) {
-    const csv = "\uFEFF" + rows.map(r => r.map(csvEsc).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  function slug(s) { return s.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, ""); }
-
-  function exportCurrentView() {
-    if (state.tab === "master") {
-      const cols = state.masterClass === "ALL" ? DATA.classes : [state.masterClass];
-      const days = state.masterDay === "ALL" ? DATA.days : [state.masterDay];
-      const rows = [["Day", "Time Slot"].concat(cols)];
-      days.forEach(d => DATA.timeSlots.forEach(ts => {
-        if (ts.isBreak) return;
-        const r = [d, ts.label];
-        cols.forEach(c => {
-          const s = sessByDSC[d + "|" + ts.id + "|" + c];
-          r.push(s ? (s.code + " | " + s.subject + " | " + s.faculty + " | " + s.roomDisplay) : "");
-        });
-        rows.push(r);
-      }));
-      downloadCSV("CSA_Master_Timetable_2026-27.csv", rows);
-    } else if (state.tab === "classes") {
-      const cls = state.selectedClass;
-      const rows = [["Day"].concat(TEACHING_SLOTS.map(t => t.label))];
-      DATA.days.forEach(d => rows.push([d].concat(TEACHING_SLOTS.map(t => {
-        const s = sessByDSC[d + "|" + t.id + "|" + cls];
-        return s ? (s.code + " | " + s.subject + " | " + s.faculty + " | " + s.roomDisplay) : "";
-      }))));
-      rows.push([], ["Course Code", "Subject Name", "Faculty", "Type", "Hrs/Wk", "Credits", "Sem. Hrs (98 Days)"]);
-      DATA.coursesByClass[cls].courses.forEach(c => rows.push([c.code, c.name, c.faculty, c.type, c.hrs, c.credits, deliveredSemHrs(cls, c.code)]));
-      downloadCSV("Timetable_" + slug(cls) + ".csv", rows);
-    } else if (state.tab === "faculty") {
-      const fac = state.selectedFaculty;
-      const rows = [["Day"].concat(TEACHING_SLOTS.map(t => t.label))];
-      DATA.days.forEach(d => rows.push([d].concat(TEACHING_SLOTS.map(t => {
-        const list = facMap[d + "|" + t.id + "|" + fac] || [];
-        return list.length ? list.map(x => x.classLabel + " | " + x.code + " | " + x.subject + " | " + x.roomDisplay).join(" + ") : "Free";
-      }))));
-      downloadCSV("Faculty_Schedule_" + slug(fac) + ".csv", rows);
-    } else if (state.tab === "rooms") {
-      if (state.roomMode === "single") {
-        const rm = state.selectedRoom;
-        const rows = [["Day"].concat(TEACHING_SLOTS.map(t => t.label))];
-        DATA.days.forEach(d => rows.push([d].concat(TEACHING_SLOTS.map(t => {
-          const list = roomMap[d + "|" + t.id + "|" + rm] || [];
-          return list.length ? list.map(x => x.classLabel + " | " + x.code + " | " + x.faculty).join(" + ") : "Free";
-        }))));
-        downloadCSV("Room_Schedule_" + slug(rm) + ".csv", rows);
-      } else {
-        const rows = [["Day", "Time Slot"].concat(DATA.rooms)];
-        DATA.days.forEach(d => TEACHING_SLOTS.forEach(t => rows.push([d, t.label].concat(DATA.rooms.map(rm => {
-          const list = roomMap[d + "|" + t.id + "|" + rm] || [];
-          return list.length ? (list.map(x => x.classLabel).join(" + ") + " | " + list[0].code) : "Free";
-        })))));
-        downloadCSV("CSA_Room_Occupancy_2026-27.csv", rows);
-      }
-    } else if (state.tab === "workload") {
-      const rows = [["Faculty Name", "Department", "Theory Hrs", "Practical Hrs", "ECS / External Hrs", "Total Hrs/Wk", "Assigned Courses", "Remarks"]];
-      getFilteredWorkload().forEach(w => rows.push([
-        w.name, w.dept, w.theoryHrs, w.practicalHrs, w.ecsExtHrs, w.totalHrs,
-        w.assignmentsList.map(a => a.classLabel + ": " + a.code).join("; "), w.remarks
-      ]));
-      downloadCSV("CSA_Faculty_Workload_2026-27.csv", rows);
-    } else if (state.tab === "summary") {
-      const rows = [["Class / Section", "Program / Batch", "Theory Hrs", "Practical Hrs", "ECS / Activity Hrs", "Total Hrs/Wk", "Credits", "Remarks"]];
-      DATA.programSummary.forEach(ps => rows.push([ps.classLabel, ps.batch, ps.tHrs, ps.pHrs, ps.ecsHrs + ps.actHrs, ps.totalHrs, ps.credits, ps.remarks]));
-      downloadCSV("CSA_Program_Summary_2026-27.csv", rows);
-    }
-  }
-
   function render() {
     updateTabUI();
     renderBreadcrumb();
@@ -2518,8 +2428,6 @@
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => { state.tab = btn.getAttribute("data-tab"); render(); });
   });
-  document.getElementById("btn-print").addEventListener("click", () => window.print());
-  document.getElementById("btn-export").addEventListener("click", exportCurrentView);
   document.getElementById("drawer-close").addEventListener("click", closeDrawer);
   document.getElementById("drawer-backdrop").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", e => {
